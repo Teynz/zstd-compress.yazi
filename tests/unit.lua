@@ -5,7 +5,7 @@ src, n = src:gsub(
 	"return { entry = entry, setup = setup, version = VERSION }%s*$",
 	"return { split_ext=split_ext, dirname=dirname, basename=basename, inside=inside, join=join, fmt_size=fmt_size, "
 		.. "detect=detect, FMT=FMT, FORMATS=FORMATS, PRESETS=PRESETS, OPT=OPT, spec=spec, defaults=defaults, coerce=coerce, "
-		.. "words=words, mountpoints=mountpoints, tail=tail, preset_values=preset_values, is_ours=is_ours, zstd_read=zstd_read }"
+		.. "words=words, mountpoints=mountpoints, tail=tail, preset_values=preset_values, is_ours=is_ours, zstd_read=zstd_read, collect_err=collect_err }"
 )
 assert(n == 1, "return-Zeile nicht gefunden")
 ya = { hash = function() return string.rep("a", 32) end, time = os.time }
@@ -30,6 +30,16 @@ eq(M.zstd_read("\r    \rRead:     0   B  ==>  0%"), 0, "zstd0")
 eq(M.zstd_read("Read:  17.0 MiB  ==> 34%\rRead:  32.5 MiB  ==> 34%"), 34078720, "zstd-letzte")
 eq(M.zstd_read("Read:  1.50 GiB ==> 3%"), 1610612736, "zstd-GiB")
 eq(M.zstd_read("zstd: error 25"), nil, "zstd-nichts")
+do -- zstd haengt die Fehlermeldung direkt an die letzte Fortschrittszeile
+  local path = os.tmpname()
+  local f = assert(io.open(path, "w"))
+  f:write("\rRead:     0   B  ==>  0%zstd: error 70 : Write error : File too large \n")
+  f:close()
+  local p = { errf = path, err = {}, name = "zstd" }
+  M.collect_err(p)
+  local out = type(p.err) == "table" and table.concat(p.err, "|") or tostring(p.err)
+  eq(out:find("error 70", 1, true) ~= nil and not out:find("Read:", 1, true), true, "zstd-Fehlerzeile")
+end
 
 -- Pfade
 local s, e = M.split_ext("foo.pdf"); eq(s, "foo", "ext1"); eq(e, ".pdf", "ext1b")

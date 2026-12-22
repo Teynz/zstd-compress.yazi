@@ -698,9 +698,10 @@ local function collect_err(p)
 	p.errf = nil
 	for raw in (s or ""):gmatch("[^\r\n]+") do
 		local line = raw:gsub("^.*\b", "") -- 7-Zip-Fortschritt wird mit Backspaces überschrieben
+		-- zstd appends its error to the last progress text without \r or \n
+		line = line:gsub("^%s*" .. ZSTD_PROGRESS .. "%s*[%d%.]*%%?%s*", "")
 		-- Fortschrittszeilen sind keine Meldungen
 		local is_progress = line:match("^%s*$") or line:match("^tar: CP %d+$") or line:match("^%s*%d+%%")
-			or line:match("^%s*" .. ZSTD_PROGRESS)
 		if not is_progress and #p.err < 200 then
 			p.err[#p.err + 1] = line
 		end
