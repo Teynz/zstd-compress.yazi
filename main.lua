@@ -685,6 +685,9 @@ local function spawn(s, upstream, piped)
 	return p
 end
 
+local ZSTD_PROGRESS = "Read:%s*([%d%.]+)%s*([KMGT]?)i?B%s*==>"
+local ZSTD_UNIT = { [""] = 1, K = 1024, M = 1024 ^ 2, G = 1024 ^ 3, T = 1024 ^ 4 }
+
 local function collect_err(p)
 	if not p.errf then
 		return
@@ -697,6 +700,7 @@ local function collect_err(p)
 		local line = raw:gsub("^.*\b", "") -- 7-Zip-Fortschritt wird mit Backspaces überschrieben
 		-- Fortschrittszeilen sind keine Meldungen
 		local is_progress = line:match("^%s*$") or line:match("^tar: CP %d+$") or line:match("^%s*%d+%%")
+			or line:match("^%s*" .. ZSTD_PROGRESS)
 		if not is_progress and #p.err < 200 then
 			p.err[#p.err + 1] = line
 		end
@@ -825,7 +829,18 @@ end
 --   how = "fd":  Leseposition der Eingabedatei (/proc/<pid>/fdinfo/0)
 --   how = "tar": letzte Checkpoint-Meldung von tar (stderr-Datei)
 --   how = "7z":  letzte Prozentangabe von 7-Zip (stderr-Datei)
+--   how = "zstd": letzte "Read:"-Angabe von zstd --progress (stderr der letzten
+--                 Stufe). Die Leseposition taugt hier nicht: zstd -T0 liest
+--                 Hunderte MiB voraus und wäre sofort bei 100 %.
 -- `scale` rechnet gelesene Bytes auf `size` um (Test liest das kleinere Archiv).
+local function zstd_read(s)
+	local bytes
+	for n, unit in (s or ""):gmatch(ZSTD_PROGRESS) do
+		bytes = math.floor((tonumber(n) or 0) * ZSTD_UNIT[unit])
+	end
+	return bytes
+end
+
 local function ticker(how, size, progress, scale)
 	local reported = 0
 	local function report(n)
@@ -839,6 +854,8 @@ local function ticker(how, size, progress, scale)
 		local p, n = procs[1], nil
 		if how == "fd" then
 			n = (read_file("/proc/" .. p.child:id() .. "/fdinfo/0") or ""):match("pos:%s*(%d+)")
+		elseif how == "zstd" then
+			n = zstd_read(read_tail(procs[#procs].errf, 512))
 		elseif how == "tar" then
 			for cp in (read_tail(p.errf, 256) or ""):gmatch("CP (%d+)") do
 				n = cp * TAR_RECORD
@@ -1069,6 +1086,11 @@ local function pack(job, P, scope, progress)
 			end
 			how = "tar"
 		end
+	end
+
+	if fmt.id == "zst" then
+		add(stages[#stages].args, "--progress") -- nach den Extra-Argumenten, gilt auch mit -q
+		how = "zstd"
 	end
 
 	for _, s in ipairs(stages) do

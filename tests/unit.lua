@@ -5,7 +5,7 @@ src, n = src:gsub(
 	"return { entry = entry, setup = setup, version = VERSION }%s*$",
 	"return { split_ext=split_ext, dirname=dirname, basename=basename, inside=inside, join=join, fmt_size=fmt_size, "
 		.. "detect=detect, FMT=FMT, FORMATS=FORMATS, PRESETS=PRESETS, OPT=OPT, spec=spec, defaults=defaults, coerce=coerce, "
-		.. "words=words, mountpoints=mountpoints, tail=tail, preset_values=preset_values, is_ours=is_ours }"
+		.. "words=words, mountpoints=mountpoints, tail=tail, preset_values=preset_values, is_ours=is_ours, zstd_read=zstd_read }"
 )
 assert(n == 1, "return-Zeile nicht gefunden")
 ya = { hash = function() return string.rep("a", 32) end, time = os.time }
@@ -24,6 +24,12 @@ local function args(id, o, ctx)
 	end
 	return table.concat(M.FMT[id].pack(full, ctx or {}), " ")
 end
+
+-- zstd-Fortschritt
+eq(M.zstd_read("\r    \rRead:     0   B  ==>  0%"), 0, "zstd0")
+eq(M.zstd_read("Read:  17.0 MiB  ==> 34%\rRead:  32.5 MiB  ==> 34%"), 34078720, "zstd-letzte")
+eq(M.zstd_read("Read:  1.50 GiB ==> 3%"), 1610612736, "zstd-GiB")
+eq(M.zstd_read("zstd: error 25"), nil, "zstd-nichts")
 
 -- Pfade
 local s, e = M.split_ext("foo.pdf"); eq(s, "foo", "ext1"); eq(e, ".pdf", "ext1b")
